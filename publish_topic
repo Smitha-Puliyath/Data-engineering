@@ -1,0 +1,76 @@
+## How to read a kafka batch stream and write it to Azure blob.
+
+package com.company.division.usecase.core
+
+##import packages 
+import org.apache.spark.sql.{DataFrame, SparkSession}
+import org.apache.spark.sql.functions.{column, struct, to_json}
+
+
+trait KafkaConnect {
+
+  def pushDataToKafka(dataframe:DataFrame, topicName:String,
+                      ss: SparkSession,isLocal:Boolean): Unit ={
+    if(isLocal) {
+      logger.logMessage(getClass.getSimpleName, "Reading local config...")
+      ss.conf.set("spark.executor.extraJavaOptions",
+        s"java.security.auth.login.config=${PropertiesLoader.localjaas}")
+      System.setProperty("java.security.auth.login.config", s"${PropertiesLoader.localjaas}")
+      System.setProperty("java.security.krb5.conf", s"${PropertiesLoader.localKrb5}")
+      System.setProperty("javax.net.ssl.trustStore", s"${PropertiesLoader.localTrustStore}")
+      //TESTING PURPOSE _ DONOT REMOVE
+      /*        val spf = new SaveProcessedFile();
+              val file = spf.saveFileMappingMetaData(ss_fve, args(1), "SYSETM");
+              StartFileValidationEngine.startEngine(ss_fve, file, args(0))*/
+    } else {
+      logger.logMessage(getClass.getSimpleName,"Reading cluster config...")
+      ss.conf.set("spark.executor.extraJavaOptions",
+        s"java.security.auth.login.config=${PropertiesLoader.clusterjaas}")
+      System.setProperty("java.security.auth.login.config", s"${PropertiesLoader.clusterjaas}")
+      System.setProperty("java.security.krb5.conf", s"${PropertiesLoader.clusterKrb5}")
+      System.setProperty("javax.net.ssl.trustStore", s"${PropertiesLoader.clusterTrustStore}")}
+    val kafkaUserDF = dataframe
+      .select(to_json(struct(dataframe.columns.map(column): _*)).alias("value"))
+    //kafkaUserDF.show(false)
+    kafkaUserDF.selectExpr("CAST(value AS STRING)").write.format("kafka")
+      .option("topic", topicName)
+      .option("kafka.bootstrap.servers", PropertiesLoader.kafkaBootStrap)
+      .option("acks","all").option("retries",3)
+      //.option("enable.idempotence",true)
+      .option("max.in.flight.requests.per.connection",1)
+      .option("ssl.enabled.protocols", PropertiesLoader.sslProtocol)
+      .option("ssl.truststore.type", "JKS")
+      .option("kafka.security.protocol", PropertiesLoader.kafkaSecurityProtocol)
+      .option("sasl.kerberos.service.name","kafka")
+      .option("ssl.truststore.location", PropertiesLoader.clusterTrustStore)
+      .option("ssl.truststore.password",PropertiesLoader.loadProperty("truststore_password"))
+      .option("ssl.keystore.location", PropertiesLoader.clusterKeyStore)
+      .option("ssl.keystore.password",PropertiesLoader.loadProperty("keystore_password"))
+      .option("kafka.ssl.endpoint.identification.algorithm", "")
+      .save()
+  }
+
+  def pushDataToKafkaLocal(dataframe: DataFrame, topicName: String): Unit = {
+    val kafkaUserDF = dataframe
+      .select(to_json(struct(dataframe.columns.map(column): _*)).alias("value"))
+    //kafkaUserDF.show(false)
+    kafkaUserDF.selectExpr("CAST(value AS STRING)").write.format("kafka")
+      .option("topic", topicName)
+      .option("kafka.bootstrap.servers", PropertiesLoader.kafkaBootStrap)
+      .option("acks", "all").option("retries", 3)
+      .option("enable.idempotence", true)
+      //.option("max.in.flight.requests.per.connection",1)
+      .option("ssl.enabled.protocols", PropertiesLoader.sslProtocol)
+      .option("ssl.truststore.type", "JKS")
+      .option("kafka.security.protocol", PropertiesLoader.kafkaSecurityProtocol)
+      //.option("kafka.security.protocol", "SASL_PLAINTEXT")
+      .option("sasl.kerberos.service.name", "kafka")
+      .option("sasl.mechanism", PropertiesLoader.saslMechanism)
+      .option("ssl.truststore.location", PropertiesLoader.localTrustStore)
+      .option("ssl.truststore.password", PropertiesLoader.loadProperty("truststore_password"))
+      .option("ssl.keystore.location", PropertiesLoader.localKeyStore)
+      .option("ssl.keystore.password", PropertiesLoader.loadProperty("keystore_password"))
+      .option("kafka.ssl.endpoint.identification.algorithm", "")
+      .save()
+  }
+}
